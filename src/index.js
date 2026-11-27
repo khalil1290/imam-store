@@ -4,7 +4,7 @@
 import {
   cookieHeader, newSession, randomHex, readSession, safeEqual, signSession,
 } from "./auth.js";
-import { dashboardPage, errorPage, formPage, indexPage, loginPage, productPage } from "./views.js";
+import { cartPage, dashboardPage, errorPage, formPage, indexPage, loginPage, productPage } from "./views.js";
 
 const CATEGORIES = ["Jerseys", "Sneakers", "Slides", "Pams", "Sandals", "Other"];
 const PER_PAGE = 24;
@@ -14,7 +14,7 @@ const LOGIN_WINDOW_SECONDS = 600;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const WEAK_PASSWORDS = new Set(["admin123", "change-this-password", "password", "12345678"]);
-const RESERVED_PATHS = new Set(["static", "product", "admin", "img", "css", "assets"]);
+const RESERVED_PATHS = new Set(["static", "product", "admin", "img", "css", "js", "api", "cart", "assets"]);
 const IMAGE_KEY = /^[a-f0-9]{32}\.(webp|jpg|png|gif)$/;
 
 // -------------------------------------------------------------------- helpers
@@ -169,6 +169,25 @@ async function pageProduct(request, env, url, S, id) {
   });
 }
 
+// Lets the cart page refresh names, prices, sizes and availability from the live catalogue.
+async function apiProducts(env, url) {
+  const ids = [...new Set((url.searchParams.get("ids") || "").split(",").map((x) => parseInt(x, 10)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 30);
+  let products = [];
+  if (ids.length) {
+    const marks = ids.map(() => "?").join(",");
+    const { results } = await env.DB.prepare(
+      `SELECT id, name, price, image, sizes, available FROM products WHERE id IN (${marks})`
+    ).bind(...ids).all();
+    products = results.map((r) => ({
+      id: r.id, name: r.name, price: r.price, image: r.image,
+      sizes: r.sizes ? String(r.sizes).split(",") : [], available: !!r.available,
+    }));
+  }
+  return new Response(JSON.stringify({ products }), {
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
 async function serveImage(request, env, key) {
   if (!IMAGE_KEY.test(key)) return new Response("Not found", { status: 404 });
   const obj = await env.IMAGES.get(key);
@@ -207,6 +226,28 @@ function adminView(S, A) {
   return { ...S, csrf: A.sess.c, flashes: consumeFlashes(A) };
 }
 
+/** "S, M, L" or "40,41,42" -> "S,M,L". Returns { value } or { error }. */
+function parseSizes(raw) {
+  const parts = String(raw || "").split(/[,\n;]+/).map((x) => x.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (let part of parts) {
+    if (/^[A-Za-z]{1,4}$/.test(part)) part = part.toUpperCase(); // s -> S, xl -> XL
+    const k = part.toUpperCase();
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(part);
+    }
+  }
+  if (out.length > 20) return { error: "Use at most 20 sizes." };
+  for (const part of out) {
+    if (part.length > 12 || !/^[A-Za-z0-9 ./+-]+$/.test(part)) {
+      return { error: `"${part}" is not a valid size. Use letters, numbers, / . - or +, up to 12 characters.` };
+    }
+  }
+  return { value: out.join(",") };
+}
+
 function readProductForm(form) {
   const name = String(form.get("name") || "").trim();
   const description = String(form.get("description") || "").trim();
@@ -222,7 +263,10 @@ function readProductForm(form) {
     if (/^\d{1,12}$/.test(rawPrice)) price = parseInt(rawPrice, 10);
     else errors.push("Enter the price as a whole number, like 25000.");
   }
-  return { form: { name, description, category, price, available }, errors };
+  const sz = parseSizes(form.get("sizes"));
+  if (sz.error) errors.push(sz.error);
+  const sizes = sz.error ? String(form.get("sizes") || "") : sz.value;
+  return { form: { name, description, category, price, available, sizes }, errors };
 }
 
 async function loginRoute(request, env, S, A, form) {
@@ -347,7 +391,7 @@ async function finish(resp, A, S) {
 }
 
 async function createRoute(request, env, S, A, formData) {
-  let form = { name: "", description: "", category: "Jerseys", price: null, available: 1 };
+  let form = { name: "", description: "", category: "Jerseys", price: null, available: 1, sizes: "" };
   if (request.method === "POST") {
     const parsed = readProductForm(formData);
     form = parsed.form;
@@ -368,8 +412,8 @@ async function createRoute(request, env, S, A, formData) {
     } else {
       try {
         await env.DB.prepare(
-          "INSERT INTO products (name, description, category, price, image, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        ).bind(form.name, form.description, form.category, form.price, image, form.available, nowIso()).run();
+          "INSERT INTO products (name, description, category, price, sizes, image, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(form.name, form.description, form.category, form.price, form.sizes, image, form.available, nowIso()).run();
       } catch (e) {
         await removeImage(env, image);
         throw e;
@@ -403,8 +447,8 @@ async function editRoute(request, env, S, A, formData, id) {
     } else {
       try {
         await env.DB.prepare(
-          "UPDATE products SET name=?, description=?, category=?, price=?, available=?, image=? WHERE id=?"
-        ).bind(form.name, form.description, form.category, form.price, form.available, newImage || item.image, id).run();
+          "UPDATE products SET name=?, description=?, category=?, price=?, sizes=?, available=?, image=? WHERE id=?"
+        ).bind(form.name, form.description, form.category, form.price, form.sizes, form.available, newImage || item.image, id).run();
       } catch (e) {
         await removeImage(env, newImage);
         throw e;
@@ -465,6 +509,8 @@ async function handle(request, env) {
   if (path === "/") resp = await pageIndex(request, env, url, S);
   else if ((m = path.match(/^\/product\/(\d{1,12})$/))) resp = await pageProduct(request, env, url, S, parseInt(m[1], 10));
   else if ((m = path.match(/^\/img\/([^/]+)$/))) return serveImage(request, env, m[1]);
+  else if (path === "/cart") resp = respond(cartPage(S, url.origin), 200, { "Cache-Control": "no-store" });
+  else if (path === "/api/products") return withSecurity(await apiProducts(env, url), false);
   else resp = notFound(S);
   return withSecurity(resp, false);
 }

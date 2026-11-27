@@ -67,6 +67,7 @@ function shell(c, { title, description, body }) {
         <input id="q" name="q" type="search" value="${c.q || ""}" placeholder="Search products" maxlength="80">
         <button type="submit">Search</button>
       </form>
+      ${c.whatsapp ? h`<a class="cart-link" href="/cart">Cart <span id="cartCount" hidden></span></a>` : ""}
     </div>
   </header>
 
@@ -81,6 +82,7 @@ function shell(c, { title, description, body }) {
       </div>
     </div>
   </footer>
+  <script src="/js/shop.js" defer></script>
 </body>
 </html>`;
 }
@@ -199,6 +201,48 @@ export function indexPage(c, d) {
   return shell(c, { title, body });
 }
 
+function buyBox(c, p, msg, origin) {
+  const sizes = p.sizes ? String(p.sizes).split(",").filter(Boolean) : [];
+  return h`<div id="buy" data-id="${p.id}" data-name="${p.name}" data-price="${p.price ?? ""}" data-image="${p.image}" data-sizes="${sizes.length ? "1" : "0"}" data-wa="${c.whatsapp}" data-origin="${origin}">
+    ${
+      sizes.length
+        ? h`<fieldset class="sizes">
+      <legend>Select size</legend>
+      <div class="size-list">${sizes.map((sz) => h`<label class="size"><input type="radio" name="size" value="${sz}"><span>${sz}</span></label>`)}</div>
+    </fieldset>
+    <p class="size-error" id="sizeError" role="alert" hidden>Please choose a size first.</p>`
+        : ""
+    }
+    <div class="buy-row">
+      <button class="btn hot" id="addCart" type="button">Add to order</button>
+      <a class="btn wa" id="orderNow" href="https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}">Order this on WhatsApp</a>
+    </div>
+    <p class="added" id="added" role="status" hidden>Added to your order. <a href="/cart">View your order</a></p>
+  </div>`;
+}
+
+export function cartPage(c, origin) {
+  const body = h`<section class="sec cart" id="cart" data-wa="${c.whatsapp}" data-currency="${c.currency}" data-origin="${origin}" data-img="${c.imageBase || "/img"}">
+  <a class="crumb" href="/">&larr; Keep shopping</a>
+  <h1>Your order</h1>
+  ${c.whatsapp ? "" : h`<p class="note">Ordering is not set up yet. Please contact the store.</p>`}
+  <div id="cartNotices"></div>
+  <div id="cartList"></div>
+  <div class="empty" id="cartEmpty" hidden><p>Your order is empty.</p><a class="btn" href="/">Browse products</a></div>
+  <div class="cart-foot" id="cartFoot" hidden>
+    <div class="cart-total"><span>Total</span><span id="cartTotal"></span></div>
+    <p class="cart-hint" id="cartHint">Prices are confirmed with you on WhatsApp.</p>
+    <label>Note for the seller (optional)
+      <textarea id="cartNote" rows="2" maxlength="300" placeholder="Delivery location, colour, anything else"></textarea>
+    </label>
+    <a class="btn wa" id="cartSend" href="#">Send order on WhatsApp</a>
+    <button class="link" id="cartClear" type="button">Clear order</button>
+  </div>
+  <noscript><p class="note">Turn on JavaScript to use the order cart.</p></noscript>
+</section>`;
+  return shell(c, { title: `Your order | ${c.store}`, body });
+}
+
 export function productPage(c, p, related, cutoff, origin) {
   const link = `${origin}/product/${p.id}`;
   const msg = `Hi, I want to order: ${p.name} ${link}`;
@@ -213,11 +257,7 @@ export function productPage(c, p, related, cutoff, origin) {
       <h1>${p.name}</h1>
       ${p.price !== null ? h`<p class="detail-price">${money(c, p.price)}</p>` : ""}
       ${p.description ? h`<p class="desc">${p.description}</p>` : ""}
-      ${
-        c.whatsapp
-          ? h`<a class="btn wa" href="https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}">Order on WhatsApp</a>`
-          : h`<p class="note">To order this item, contact the store.</p>`
-      }
+      ${c.whatsapp ? buyBox(c, p, msg, origin) : h`<p class="note">To order this item, contact the store.</p>`}
     </div>
   </div>
 </section>
@@ -444,6 +484,14 @@ const FORM_JS = String.raw`<script>
   })();
 </script>`;
 
+const SIZE_JS = String.raw`<script>
+  document.querySelectorAll('button[data-sizes]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.getElementById('sizesField').value = b.dataset.sizes;
+    });
+  });
+</script>`;
+
 export function formPage(c, { form, product, categories }) {
   const hasImg = product && product.image;
   const body = h`<section class="page">
@@ -468,6 +516,16 @@ export function formPage(c, { form, product, categories }) {
           <label>Price (${c.currency})
             <input name="price" inputmode="numeric" value="${form.price !== null && form.price !== undefined ? form.price : ""}" placeholder="25000">
           </label>
+        </div>
+
+        <label>Sizes (optional)
+          <input id="sizesField" name="sizes" value="${form.sizes ? String(form.sizes).split(",").join(", ") : ""}" placeholder="S, M, L, XL   or   40, 41, 42, 43" maxlength="200">
+          <span class="hint">Separate with commas. Customers must pick one of these. Leave empty if there is only one size.</span>
+        </label>
+        <div class="presets">
+          <button class="btn small ghost" type="button" data-sizes="S, M, L, XL, XXL">Jersey sizes</button>
+          <button class="btn small ghost" type="button" data-sizes="38, 39, 40, 41, 42, 43, 44, 45, 46">Shoe sizes 38-46</button>
+          <button class="btn small ghost" type="button" data-sizes="">Clear sizes</button>
         </div>
 
         <label>Description
@@ -500,6 +558,6 @@ export function formPage(c, { form, product, categories }) {
   return adminShell(c, {
     title: `${product ? "Edit product" : "Add product"} | ${c.store}`,
     body,
-    scripts: FORM_JS,
+    scripts: FORM_JS + SIZE_JS,
   });
 }

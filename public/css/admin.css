@@ -92,3 +92,5 @@ body.auth .flashes { position: absolute; top: 0; left: 0; right: 0; }
 @media (max-width: 480px) {
   .fields .two { grid-template-columns: 1fr; }
 }
+
+.presets { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: -.4rem; }

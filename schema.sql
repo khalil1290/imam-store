@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT 'Other',
   price INTEGER,
+  sizes TEXT NOT NULL DEFAULT '',
   image TEXT,
   available INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
