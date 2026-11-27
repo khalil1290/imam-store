@@ -8,7 +8,7 @@ directory = "./public"
 
 # Public, non-secret settings. Secrets (password, secret key) are NOT stored here.
 [vars]
-STORE_NAME = "Imam Kits & Kickssss"
+STORE_NAME = "Imam Kits & Kicks"
 WHATSAPP_NUMBER = "2347071272917"            # digits only with country code, e.g. 2348012345678
 CURRENCY_SYMBOL = "₦"
 IMAGE_BASE_URL = ""             # optional, see README ("Faster images"); leave empty at first
