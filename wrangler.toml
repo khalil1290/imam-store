@@ -1,0 +1,29 @@
+name = "imam-store"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# Static files (css, logo.png, favicon.png) are served from ./public for free.
+[assets]
+directory = "./public"
+
+# Public, non-secret settings. Secrets (password, secret key) are NOT stored here.
+[vars]
+STORE_NAME = "Imam Kits & Kicks"
+WHATSAPP_NUMBER = "2347071272917"            # digits only with country code, e.g. 2348012345678
+CURRENCY_SYMBOL = "₦"
+IMAGE_BASE_URL = ""             # optional, see README ("Faster images"); leave empty at first
+
+[[d1_databases]]
+binding = "DB"
+database_name = "imam-store"
+database_id = "9d55d230-8504-4f0c-ab7f-538e614d8004"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "imam-store-images"
+
+# After your domain is on Cloudflare, uncomment and edit, then redeploy:
+# routes = [
+#   { pattern = "yourstore.com.ng", custom_domain = true },
+#   { pattern = "www.yourstore.com.ng", custom_domain = true },
+# ]

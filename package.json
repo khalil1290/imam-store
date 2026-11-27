@@ -1,0 +1,14 @@
+{
+  "name": "imam-store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute imam-store --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute imam-store --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
