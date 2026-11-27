@@ -1,7 +1,13 @@
 // HTML templates. The `h` tag escapes every ${value} unless it is wrapped in raw()
 // or is the result of another h`...`, so output is safe by default.
 
-const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const ESC = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 class Raw {
@@ -31,7 +37,9 @@ const FONTS =
   "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap";
 
 export const money = (c, v) =>
-  v === null || v === undefined ? "" : `${c.currency}${Number(v).toLocaleString("en-US")}`;
+  v === null || v === undefined
+    ? ""
+    : `${c.currency}${Number(v).toLocaleString("en-US")}`;
 
 const imgUrl = (c, key) => `${c.imageBase || "/img"}/${key}`;
 
@@ -67,7 +75,7 @@ function shell(c, { title, description, body }) {
         <input id="q" name="q" type="search" value="${c.q || ""}" placeholder="Search products" maxlength="80">
         <button type="submit">Search</button>
       </form>
-      ${c.whatsapp ? h`<a class="cart-link" href="/cart">Cart <span id="cartCount" hidden></span></a>` : ""}
+      ${c.whatsapp ? h`<a class="cart-link" href="/cart" aria-label="Cart"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg><span id="cartCount" hidden></span></a>` : ""}
     </div>
   </header>
 
@@ -152,7 +160,7 @@ export function indexPage(c, d) {
             <span class="cat-img">${r.image ? h`<img src="${imgUrl(c, r.image)}" alt="" loading="lazy">` : ""}</span>
             <span class="cat-label">${r.name}<small>${r.count}</small></span>
           </a>
-        </li>`
+        </li>`,
       )}
     </ul>
   </section>`
@@ -169,7 +177,8 @@ export function indexPage(c, d) {
       ? h`<nav class="chips" aria-label="Categories">
       <a class="chip ${active ? "" : "on"}" href="/">All</a>
       ${catRows.map(
-        (r) => h`<a class="chip ${active === r.name ? "on" : ""}" href="/?category=${encodeURIComponent(r.name)}">${r.name}</a>`
+        (r) =>
+          h`<a class="chip ${active === r.name ? "on" : ""}" href="/?category=${encodeURIComponent(r.name)}">${r.name}</a>`,
       )}
     </nav>`
       : "";
@@ -214,10 +223,10 @@ function buyBox(c, p, msg, origin) {
         : ""
     }
     <div class="buy-row">
-      <button class="btn hot" id="addCart" type="button">Add to order</button>
+      <button class="btn hot" id="addCart" type="button">Add to cart</button>
       <a class="btn wa" id="orderNow" href="https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}">Order this on WhatsApp</a>
     </div>
-    <p class="added" id="added" role="status" hidden>Added to your order. <a href="/cart">View your order</a></p>
+    <p class="added" id="added" role="status" hidden>Added to your order. <a href="/cart">View your cart</a></p>
   </div>`;
 }
 
@@ -291,7 +300,10 @@ export function errorPage(c, code, message) {
 }
 
 // ----------------------------------------------------------------------- admin
-function adminShell(c, { title, body, bodyClass = "", header = true, scripts = "" }) {
+function adminShell(
+  c,
+  { title, body, bodyClass = "", header = true, scripts = "" },
+) {
   const flashes = c.flashes || [];
   return h`<!doctype html>
 <html lang="en">
@@ -399,7 +411,9 @@ export function dashboardPage(c, products, weakPw) {
     </div>
     <div class="rows" id="rows">
       ${products.map(
-        (p) => h`<article class="prow ${p.available ? "" : "is-hidden"}" data-text="${`${p.name} ${p.category}`.toLowerCase()}">
+        (
+          p,
+        ) => h`<article class="prow ${p.available ? "" : "is-hidden"}" data-text="${`${p.name} ${p.category}`.toLowerCase()}">
           <img src="${imgUrl(c, p.image)}" alt="">
           <div class="p-main">
             <p class="p-name">${p.name}</p>
@@ -418,7 +432,7 @@ export function dashboardPage(c, products, weakPw) {
               <button class="btn small danger" type="submit">Delete</button>
             </form>
           </div>
-        </article>`
+        </article>`,
       )}
     </div>
     <p id="noMatch" class="no-match" hidden>No products match that filter.</p>`
@@ -428,7 +442,11 @@ export function dashboardPage(c, products, weakPw) {
     </div>`
   }
 </section>`;
-  return adminShell(c, { title: `Products | ${c.store}`, body, scripts: DASH_JS });
+  return adminShell(c, {
+    title: `Products | ${c.store}`,
+    body,
+    scripts: DASH_JS,
+  });
 }
 
 // The browser shrinks the photo to max 1200px WebP before upload, because the
