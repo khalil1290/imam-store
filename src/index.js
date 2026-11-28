@@ -4,7 +4,9 @@
 import {
   cookieHeader, newSession, randomHex, readSession, safeEqual, signSession,
 } from "./auth.js";
-import { cartPage, dashboardPage, errorPage, formPage, indexPage, loginPage, productPage } from "./views.js";
+import {
+  cartPage, dashboardPage, errorPage, formPage, imageKeys, indexPage, loginPage, productPage,
+} from "./views.js";
 
 const CATEGORIES = ["Jerseys", "Sneakers", "Slides", "Pams", "Sandals", "Other"];
 const PER_PAGE = 24;
@@ -12,7 +14,8 @@ const NEW_FOR_DAYS = 7;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_WINDOW_SECONDS = 600;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_BODY_BYTES = 30 * 1024 * 1024;
+const MAX_IMAGES = 8;
 const WEAK_PASSWORDS = new Set(["admin123", "change-this-password", "password", "12345678"]);
 const RESERVED_PATHS = new Set(["static", "product", "admin", "img", "css", "js", "api", "cart", "assets"]);
 const IMAGE_KEY = /^[a-f0-9]{32}\.(webp|jpg|png|gif)$/;
@@ -82,16 +85,30 @@ function sniffImage(bytes) {
   return null;
 }
 
-async function storeImage(env, file) {
+async function prepareImage(file) {
   if (file.size > MAX_IMAGE_BYTES) {
-    throw new Error("That picture is too big after shrinking. Use a smaller photo (under 8 MB).");
+    throw new Error("A picture is too big after shrinking. Use smaller photos (under 8 MB each).");
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniffImage(bytes);
-  if (!kind) throw new Error("That file is not a readable image. Upload a JPG, PNG, WEBP or GIF.");
-  const key = `${randomHex(16)}.${kind.ext}`;
-  await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: kind.type } });
-  return key;
+  if (!kind) throw new Error("One of the files is not a readable image. Upload JPG, PNG, WEBP or GIF.");
+  return { bytes, kind };
+}
+
+/** Uploads prepared images to R2 and returns their keys. Cleans up if one fails. */
+async function putPrepared(env, list) {
+  const keys = [];
+  try {
+    for (const { bytes, kind } of list) {
+      const key = `${randomHex(16)}.${kind.ext}`;
+      await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: kind.type } });
+      keys.push(key);
+    }
+  } catch (e) {
+    await Promise.all(keys.map((k) => removeImage(env, k)));
+    throw e;
+  }
+  return keys;
 }
 
 async function removeImage(env, key) {
@@ -176,11 +193,13 @@ async function apiProducts(env, url) {
   if (ids.length) {
     const marks = ids.map(() => "?").join(",");
     const { results } = await env.DB.prepare(
-      `SELECT id, name, price, image, sizes, available FROM products WHERE id IN (${marks})`
+      `SELECT id, name, price, image, sizes, colours, available FROM products WHERE id IN (${marks})`
     ).bind(...ids).all();
     products = results.map((r) => ({
       id: r.id, name: r.name, price: r.price, image: r.image,
-      sizes: r.sizes ? String(r.sizes).split(",") : [], available: !!r.available,
+      sizes: r.sizes ? String(r.sizes).split(",") : [],
+      colours: r.colours ? String(r.colours).split(",") : [],
+      available: !!r.available,
     }));
   }
   return new Response(JSON.stringify({ products }), {
@@ -226,27 +245,36 @@ function adminView(S, A) {
   return { ...S, csrf: A.sess.c, flashes: consumeFlashes(A) };
 }
 
-/** "S, M, L" or "40,41,42" -> "S,M,L". Returns { value } or { error }. */
-function parseSizes(raw) {
+/** "S, M, L" -> "S,M,L" (deduped, validated). Returns { value } or { error }. */
+function parseList(raw, { max, maxLen, pattern, label, fix }) {
   const parts = String(raw || "").split(/[,\n;]+/).map((x) => x.trim().replace(/\s+/g, " ")).filter(Boolean);
   const seen = new Set();
   const out = [];
   for (let part of parts) {
-    if (/^[A-Za-z]{1,4}$/.test(part)) part = part.toUpperCase(); // s -> S, xl -> XL
+    part = fix(part);
     const k = part.toUpperCase();
     if (!seen.has(k)) {
       seen.add(k);
       out.push(part);
     }
   }
-  if (out.length > 20) return { error: "Use at most 20 sizes." };
+  if (out.length > max) return { error: `Use at most ${max} ${label}s.` };
   for (const part of out) {
-    if (part.length > 12 || !/^[A-Za-z0-9 ./+-]+$/.test(part)) {
-      return { error: `"${part}" is not a valid size. Use letters, numbers, / . - or +, up to 12 characters.` };
+    if (part.length > maxLen || !pattern.test(part)) {
+      return { error: `"${part}" is not a valid ${label}. Use letters and numbers, up to ${maxLen} characters.` };
     }
   }
   return { value: out.join(",") };
 }
+
+const parseSizes = (raw) => parseList(raw, {
+  max: 20, maxLen: 12, pattern: /^[A-Za-z0-9 ./+-]+$/, label: "size",
+  fix: (p) => (/^[A-Za-z]{1,4}$/.test(p) ? p.toUpperCase() : p), // s -> S, xl -> XL
+});
+const parseColours = (raw) => parseList(raw, {
+  max: 12, maxLen: 20, pattern: /^[A-Za-z0-9 &/.-]+$/, label: "colour",
+  fix: (p) => p.replace(/\b[a-z]/g, (c) => c.toUpperCase()), // navy blue -> Navy Blue
+});
 
 function readProductForm(form) {
   const name = String(form.get("name") || "").trim();
@@ -266,7 +294,10 @@ function readProductForm(form) {
   const sz = parseSizes(form.get("sizes"));
   if (sz.error) errors.push(sz.error);
   const sizes = sz.error ? String(form.get("sizes") || "") : sz.value;
-  return { form: { name, description, category, price, available, sizes }, errors };
+  const co = parseColours(form.get("colours"));
+  if (co.error) errors.push(co.error);
+  const colours = co.error ? String(form.get("colours") || "") : co.value;
+  return { form: { name, description, category, price, available, sizes, colours }, errors };
 }
 
 async function loginRoute(request, env, S, A, form) {
@@ -390,19 +421,23 @@ async function finish(resp, A, S) {
   return withSecurity(r, true);
 }
 
+function uploadedFiles(formData) {
+  return formData.getAll("images").filter((f) => f && typeof f !== "string" && f.name && f.size);
+}
+
 async function createRoute(request, env, S, A, formData) {
-  let form = { name: "", description: "", category: "Jerseys", price: null, available: 1, sizes: "" };
+  let form = { name: "", description: "", category: "Jerseys", price: null, available: 1, sizes: "", colours: "" };
   if (request.method === "POST") {
     const parsed = readProductForm(formData);
     form = parsed.form;
     const errors = parsed.errors;
-    const upload = formData.get("image");
-    let image = null;
-    if (!upload || typeof upload === "string" || !upload.name || !upload.size) {
-      errors.push("Add a product picture.");
-    } else if (!errors.length) {
+    const files = uploadedFiles(formData);
+    let keys = [];
+    if (!files.length) errors.push("Add at least one product picture.");
+    else if (files.length > MAX_IMAGES) errors.push(`Use at most ${MAX_IMAGES} pictures.`);
+    else if (!errors.length) {
       try {
-        image = await storeImage(env, upload);
+        keys = await putPrepared(env, await Promise.all(files.map(prepareImage)));
       } catch (e) {
         errors.push(e.message);
       }
@@ -412,10 +447,13 @@ async function createRoute(request, env, S, A, formData) {
     } else {
       try {
         await env.DB.prepare(
-          "INSERT INTO products (name, description, category, price, sizes, image, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(form.name, form.description, form.category, form.price, form.sizes, image, form.available, nowIso()).run();
+          "INSERT INTO products (name, description, category, price, sizes, colours, image, images, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(
+          form.name, form.description, form.category, form.price, form.sizes, form.colours,
+          keys[0], keys.join(","), form.available, nowIso()
+        ).run();
       } catch (e) {
-        await removeImage(env, image);
+        await Promise.all(keys.map((k) => removeImage(env, k)));
         throw e;
       }
       flashNext(A, "ok", `Added ${form.name}.`);
@@ -428,16 +466,23 @@ async function createRoute(request, env, S, A, formData) {
 async function editRoute(request, env, S, A, formData, id) {
   const item = await env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(id).first();
   if (!item) return notFound(S);
+  const current = imageKeys(item);
   let form = { ...item };
   if (request.method === "POST") {
     const parsed = readProductForm(formData);
     form = parsed.form;
     const errors = parsed.errors;
-    const upload = formData.get("image");
-    let newImage = null;
-    if (upload && typeof upload !== "string" && upload.name && upload.size && !errors.length) {
+    const removeSet = new Set(formData.getAll("remove").map(String));
+    let kept = current.filter((k) => !removeSet.has(k));
+    const cover = String(formData.get("cover") || "");
+    if (kept.includes(cover)) kept = [cover, ...kept.filter((k) => k !== cover)];
+    const files = uploadedFiles(formData);
+    if (kept.length + files.length === 0) errors.push("A product needs at least one picture.");
+    else if (kept.length + files.length > MAX_IMAGES) errors.push(`Use at most ${MAX_IMAGES} pictures in total.`);
+    let newKeys = [];
+    if (!errors.length && files.length) {
       try {
-        newImage = await storeImage(env, upload);
+        newKeys = await putPrepared(env, await Promise.all(files.map(prepareImage)));
       } catch (e) {
         errors.push(e.message);
       }
@@ -445,15 +490,19 @@ async function editRoute(request, env, S, A, formData, id) {
     if (errors.length) {
       for (const e of errors) A.flashes.push(["error", e]);
     } else {
+      const finalKeys = [...kept, ...newKeys];
       try {
         await env.DB.prepare(
-          "UPDATE products SET name=?, description=?, category=?, price=?, sizes=?, available=?, image=? WHERE id=?"
-        ).bind(form.name, form.description, form.category, form.price, form.sizes, form.available, newImage || item.image, id).run();
+          "UPDATE products SET name=?, description=?, category=?, price=?, sizes=?, colours=?, available=?, image=?, images=? WHERE id=?"
+        ).bind(
+          form.name, form.description, form.category, form.price, form.sizes, form.colours,
+          form.available, finalKeys[0], finalKeys.join(","), id
+        ).run();
       } catch (e) {
-        await removeImage(env, newImage);
+        await Promise.all(newKeys.map((k) => removeImage(env, k)));
         throw e;
       }
-      if (newImage) await removeImage(env, item.image);
+      await Promise.all(current.filter((k) => !finalKeys.includes(k)).map((k) => removeImage(env, k)));
       flashNext(A, "ok", `Saved changes to ${form.name}.`);
       return redirect(S.prefix);
     }
@@ -473,7 +522,7 @@ async function deleteRoute(env, S, A, id) {
   const item = await env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(id).first();
   if (!item) return notFound(S);
   await env.DB.prepare("DELETE FROM products WHERE id = ?").bind(id).run();
-  await removeImage(env, item.image);
+  await Promise.all(imageKeys(item).map((k) => removeImage(env, k)));
   flashNext(A, "ok", `Deleted ${item.name}.`);
   return redirect(S.prefix);
 }

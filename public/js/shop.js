@@ -5,12 +5,19 @@
 
   function fmt(cur, v) { return cur + Number(v).toLocaleString('en-US'); }
 
-  /** items: [{id,name,price,size,qty}] -> the text sent to the seller. */
+  function detail(it) {
+    var d = [];
+    if (it.size) d.push('Size ' + it.size);
+    if (it.colour) d.push(it.colour);
+    return d.length ? ' (' + d.join(', ') + ')' : '';
+  }
+
+  /** items: [{id,name,price,size,colour,qty}] -> the text sent to the seller. */
   function buildMessage(items, note, origin, cur) {
     var lines = ['Hi, I want to order:', ''];
     var total = 0, allPriced = true;
     items.forEach(function (it, i) {
-      var line = (i + 1) + '. ' + it.name + (it.size ? ' (Size ' + it.size + ')' : '') + ' x' + it.qty;
+      var line = (i + 1) + '. ' + it.name + detail(it) + ' x' + it.qty;
       if (typeof it.price === 'number') {
         total += it.price * it.qty;
         line += ' - ' + fmt(cur, it.price * it.qty);
@@ -26,15 +33,15 @@
 
   /** Add one unit of (id,size) to the cart array. Returns an error string or ''. */
   function addLine(cart, item) {
-    var size = item.size || '';
+    var size = item.size || '', colour = item.colour || '';
     for (var i = 0; i < cart.length; i++) {
-      if (cart[i].id === item.id && (cart[i].size || '') === size) {
+      if (cart[i].id === item.id && (cart[i].size || '') === size && (cart[i].colour || '') === colour) {
         cart[i].qty = Math.min(MAX_QTY, cart[i].qty + 1);
         return '';
       }
     }
     if (cart.length >= MAX_LINES) return 'Your order is full (' + MAX_LINES + ' items). Send it first, then start a new one.';
-    cart.push({ id: item.id, name: item.name, price: item.price, image: item.image, size: size, qty: 1 });
+    cart.push({ id: item.id, name: item.name, price: item.price, image: item.image, size: size, colour: colour, qty: 1 });
     return '';
   }
 
@@ -66,49 +73,65 @@
   }
   updateBadge();
 
+  // ---------------------------------------------------------------- gallery
+  var thumbs = document.querySelectorAll('.thumb');
+  if (thumbs.length) {
+    var mainImg = document.getElementById('mainImg');
+    thumbs.forEach(function (t) {
+      t.addEventListener('click', function () {
+        mainImg.src = t.dataset.src;
+        thumbs.forEach(function (o) { o.classList.remove('on'); });
+        t.classList.add('on');
+      });
+    });
+  }
+
   // ------------------------------------------------------------ product page
   var buy = document.getElementById('buy');
   if (buy) {
     var d = buy.dataset;
-    var hasSizes = d.sizes === '1';
-    var sizeErr = document.getElementById('sizeError');
+    var hasSizes = d.sizes === '1', hasColours = d.colours === '1';
+    var errEl = document.getElementById('choiceError');
     var added = document.getElementById('added');
-    var chosen = function () {
-      var r = buy.querySelector('input[name=size]:checked');
+    var pick = function (name) {
+      var r = buy.querySelector('input[name=' + name + ']:checked');
       return r ? r.value : '';
     };
-    var needSize = function () {
-      if (hasSizes && !chosen()) {
-        if (sizeErr) sizeErr.hidden = false;
+    var missing = function () {
+      var m = [];
+      if (hasColours && !pick('colour')) m.push('colour');
+      if (hasSizes && !pick('size')) m.push('size');
+      if (m.length) {
+        errEl.textContent = 'Please choose a ' + m.join(' and a ') + ' first.';
+        errEl.hidden = false;
         return true;
       }
-      if (sizeErr) sizeErr.hidden = true;
+      if (errEl) errEl.hidden = true;
       return false;
     };
-    buy.querySelectorAll('input[name=size]').forEach(function (r) {
+    buy.querySelectorAll('input[type=radio]').forEach(function (r) {
       r.addEventListener('change', function () {
-        if (sizeErr) sizeErr.hidden = true;
+        if (errEl) errEl.hidden = true;
         added.hidden = true;
       });
     });
     document.getElementById('addCart').addEventListener('click', function () {
-      if (needSize()) return;
+      if (missing()) return;
       var cart = load();
       var err = addLine(cart, {
         id: parseInt(d.id, 10), name: d.name, image: d.image,
-        price: d.price === '' ? null : parseInt(d.price, 10), size: chosen()
+        price: d.price === '' ? null : parseInt(d.price, 10), size: pick('size'), colour: pick('colour')
       });
       if (err) { alert(err); return; }
       if (!save(cart)) {
-        alert('Your browser blocked saving the order. Use "Order this on WhatsApp" instead.');
+        alert('Your browser blocked saving the cart. Use "Order this on WhatsApp" instead.');
         return;
       }
       added.hidden = false;
     });
     document.getElementById('orderNow').addEventListener('click', function (e) {
-      if (needSize()) { e.preventDefault(); return; }
-      var size = chosen();
-      var msg = 'Hi, I want to order: ' + d.name + (size ? ' (Size ' + size + ')' : '') + ' ' + d.origin + '/product/' + d.id;
+      if (missing()) { e.preventDefault(); return; }
+      var msg = 'Hi, I want to order: ' + d.name + detail({ size: pick('size'), colour: pick('colour') }) + ' ' + d.origin + '/product/' + d.id;
       e.currentTarget.href = 'https://wa.me/' + d.wa + '?text=' + encodeURIComponent(msg);
     });
   }
@@ -160,6 +183,7 @@
       mid.appendChild(el('p', 'cart-name', it.name));
       var sub = [];
       if (it.size) sub.push('Size ' + it.size);
+      if (it.colour) sub.push(it.colour);
       if (typeof it.price === 'number') sub.push(fmt(cfg.currency, it.price) + ' each');
       if (sub.length) mid.appendChild(el('p', 'cart-sub', sub.join(' · ')));
 
@@ -210,6 +234,10 @@
           if (!p || !p.available) { notice(it.name + ' is no longer available and was removed from your order.'); return; }
           if (p.sizes.length && p.sizes.indexOf(it.size) === -1) {
             notice('Size ' + (it.size || '(none)') + ' of ' + p.name + ' is no longer offered, so it was removed. Please add it again.');
+            return;
+          }
+          if (p.colours.length && p.colours.indexOf(it.colour || '') === -1) {
+            notice((it.colour ? 'Colour ' + it.colour : 'A colour') + ' of ' + p.name + ' is no longer offered, so it was removed. Please add it again.');
             return;
           }
           it.name = p.name; it.price = p.price; it.image = p.image;

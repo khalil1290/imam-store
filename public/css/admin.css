@@ -94,3 +94,15 @@ body.auth .flashes { position: absolute; top: 0; left: 0; right: 0; }
 }
 
 .presets { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: -.4rem; }
+
+/* multi-picture uploader */
+.existing, .new-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .6rem; }
+.new-previews:empty { display: none; }
+.ex { display: grid; gap: .3rem; padding: .4rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: .82rem; }
+.ex img, .np img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; }
+.ex label { display: flex; align-items: center; gap: .35rem; font-weight: 600; }
+.ex input { width: 1rem; height: 1rem; padding: 0; accent-color: var(--green); }
+.ex-rm { color: var(--danger); }
+.np { position: relative; }
+.np-x { position: absolute; top: .25rem; right: .25rem; width: 1.6rem; height: 1.6rem; border: 0; border-radius: 50%; background: var(--ink); color: #fff; font: 700 1rem/1 var(--body); cursor: pointer; }
+.np-x:hover { background: var(--danger); }

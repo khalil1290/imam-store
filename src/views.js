@@ -1,13 +1,7 @@
 // HTML templates. The `h` tag escapes every ${value} unless it is wrapped in raw()
 // or is the result of another h`...`, so output is safe by default.
 
-const ESC = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 class Raw {
@@ -37,11 +31,15 @@ const FONTS =
   "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap";
 
 export const money = (c, v) =>
-  v === null || v === undefined
-    ? ""
-    : `${c.currency}${Number(v).toLocaleString("en-US")}`;
+  v === null || v === undefined ? "" : `${c.currency}${Number(v).toLocaleString("en-US")}`;
 
 const imgUrl = (c, key) => `${c.imageBase || "/img"}/${key}`;
+
+/** All picture keys of a product, cover first. Works for old rows that only have `image`. */
+export function imageKeys(p) {
+  const list = p && p.images ? String(p.images).split(",").filter(Boolean) : [];
+  return list.length ? list : p && p.image ? [p.image] : [];
+}
 
 // ------------------------------------------------------------------ storefront
 function shell(c, { title, description, body }) {
@@ -160,7 +158,7 @@ export function indexPage(c, d) {
             <span class="cat-img">${r.image ? h`<img src="${imgUrl(c, r.image)}" alt="" loading="lazy">` : ""}</span>
             <span class="cat-label">${r.name}<small>${r.count}</small></span>
           </a>
-        </li>`,
+        </li>`
       )}
     </ul>
   </section>`
@@ -177,8 +175,7 @@ export function indexPage(c, d) {
       ? h`<nav class="chips" aria-label="Categories">
       <a class="chip ${active ? "" : "on"}" href="/">All</a>
       ${catRows.map(
-        (r) =>
-          h`<a class="chip ${active === r.name ? "on" : ""}" href="/?category=${encodeURIComponent(r.name)}">${r.name}</a>`,
+        (r) => h`<a class="chip ${active === r.name ? "on" : ""}" href="/?category=${encodeURIComponent(r.name)}">${r.name}</a>`
       )}
     </nav>`
       : "";
@@ -210,34 +207,33 @@ export function indexPage(c, d) {
   return shell(c, { title, body });
 }
 
+function chips(name, values) {
+  return h`<div class="size-list">${values.map((v) => h`<label class="size"><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`)}</div>`;
+}
+
 function buyBox(c, p, msg, origin) {
   const sizes = p.sizes ? String(p.sizes).split(",").filter(Boolean) : [];
-  return h`<div id="buy" data-id="${p.id}" data-name="${p.name}" data-price="${p.price ?? ""}" data-image="${p.image}" data-sizes="${sizes.length ? "1" : "0"}" data-wa="${c.whatsapp}" data-origin="${origin}">
-    ${
-      sizes.length
-        ? h`<fieldset class="sizes">
-      <legend>Select size</legend>
-      <div class="size-list">${sizes.map((sz) => h`<label class="size"><input type="radio" name="size" value="${sz}"><span>${sz}</span></label>`)}</div>
-    </fieldset>
-    <p class="size-error" id="sizeError" role="alert" hidden>Please choose a size first.</p>`
-        : ""
-    }
+  const colours = p.colours ? String(p.colours).split(",").filter(Boolean) : [];
+  return h`<div id="buy" data-id="${p.id}" data-name="${p.name}" data-price="${p.price ?? ""}" data-image="${p.image}" data-sizes="${sizes.length ? "1" : "0"}" data-colours="${colours.length ? "1" : "0"}" data-wa="${c.whatsapp}" data-origin="${origin}">
+    ${colours.length ? h`<fieldset class="sizes"><legend>Select colour</legend>${chips("colour", colours)}</fieldset>` : ""}
+    ${sizes.length ? h`<fieldset class="sizes"><legend>Select size</legend>${chips("size", sizes)}</fieldset>` : ""}
+    ${sizes.length || colours.length ? h`<p class="size-error" id="choiceError" role="alert" hidden>Please choose first.</p>` : ""}
     <div class="buy-row">
       <button class="btn hot" id="addCart" type="button">Add to cart</button>
       <a class="btn wa" id="orderNow" href="https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}">Order this on WhatsApp</a>
     </div>
-    <p class="added" id="added" role="status" hidden>Added to your order. <a href="/cart">View your cart</a></p>
+    <p class="added" id="added" role="status" hidden>Added to your cart. <a href="/cart">View your cart</a></p>
   </div>`;
 }
 
 export function cartPage(c, origin) {
   const body = h`<section class="sec cart" id="cart" data-wa="${c.whatsapp}" data-currency="${c.currency}" data-origin="${origin}" data-img="${c.imageBase || "/img"}">
   <a class="crumb" href="/">&larr; Keep shopping</a>
-  <h1>Your order</h1>
+  <h1>Your cart</h1>
   ${c.whatsapp ? "" : h`<p class="note">Ordering is not set up yet. Please contact the store.</p>`}
   <div id="cartNotices"></div>
   <div id="cartList"></div>
-  <div class="empty" id="cartEmpty" hidden><p>Your order is empty.</p><a class="btn" href="/">Browse products</a></div>
+  <div class="empty" id="cartEmpty" hidden><p>Your cart is empty.</p><a class="btn" href="/">Browse products</a></div>
   <div class="cart-foot" id="cartFoot" hidden>
     <div class="cart-total"><span>Total</span><span id="cartTotal"></span></div>
     <p class="cart-hint" id="cartHint">Prices are confirmed with you on WhatsApp.</p>
@@ -249,17 +245,27 @@ export function cartPage(c, origin) {
   </div>
   <noscript><p class="note">Turn on JavaScript to use the order cart.</p></noscript>
 </section>`;
-  return shell(c, { title: `Your order | ${c.store}`, body });
+  return shell(c, { title: `Your cart | ${c.store}`, body });
 }
 
 export function productPage(c, p, related, cutoff, origin) {
   const link = `${origin}/product/${p.id}`;
   const msg = `Hi, I want to order: ${p.name} ${link}`;
+  const pics = imageKeys(p);
   const body = h`<section class="detail">
   <a class="back" href="/?category=${encodeURIComponent(p.category)}">Back to ${p.category}</a>
   <div class="detail-grid">
-    <div class="detail-img">
-      <img src="${imgUrl(c, p.image)}" alt="${p.name}">
+    <div class="gallery">
+      <div class="detail-img">
+        <img id="mainImg" src="${imgUrl(c, pics[0])}" alt="${p.name}">
+      </div>
+      ${
+        pics.length > 1
+          ? h`<div class="thumbs" role="group" aria-label="More pictures">${pics.map(
+              (k, i) => h`<button type="button" class="thumb ${i === 0 ? "on" : ""}" data-src="${imgUrl(c, k)}" aria-label="Show picture ${i + 1}"><img src="${imgUrl(c, k)}" alt="" loading="lazy"></button>`
+            )}</div>`
+          : ""
+      }
     </div>
     <div class="detail-info">
       <span class="detail-cat">${p.category}</span>
@@ -300,10 +306,7 @@ export function errorPage(c, code, message) {
 }
 
 // ----------------------------------------------------------------------- admin
-function adminShell(
-  c,
-  { title, body, bodyClass = "", header = true, scripts = "" },
-) {
+function adminShell(c, { title, body, bodyClass = "", header = true, scripts = "" }) {
   const flashes = c.flashes || [];
   return h`<!doctype html>
 <html lang="en">
@@ -411,9 +414,7 @@ export function dashboardPage(c, products, weakPw) {
     </div>
     <div class="rows" id="rows">
       ${products.map(
-        (
-          p,
-        ) => h`<article class="prow ${p.available ? "" : "is-hidden"}" data-text="${`${p.name} ${p.category}`.toLowerCase()}">
+        (p) => h`<article class="prow ${p.available ? "" : "is-hidden"}" data-text="${`${p.name} ${p.category}`.toLowerCase()}">
           <img src="${imgUrl(c, p.image)}" alt="">
           <div class="p-main">
             <p class="p-name">${p.name}</p>
@@ -432,7 +433,7 @@ export function dashboardPage(c, products, weakPw) {
               <button class="btn small danger" type="submit">Delete</button>
             </form>
           </div>
-        </article>`,
+        </article>`
       )}
     </div>
     <p id="noMatch" class="no-match" hidden>No products match that filter.</p>`
@@ -442,27 +443,18 @@ export function dashboardPage(c, products, weakPw) {
     </div>`
   }
 </section>`;
-  return adminShell(c, {
-    title: `Products | ${c.store}`,
-    body,
-    scripts: DASH_JS,
-  });
+  return adminShell(c, { title: `Products | ${c.store}`, body, scripts: DASH_JS });
 }
 
-// The browser shrinks the photo to max 1200px WebP before upload, because the
+// The browser shrinks every photo to max 1200px WebP before upload, because the
 // Worker has no image library. The server still checks type and size.
 const FORM_JS = String.raw`<script>
   (function () {
     var input = document.getElementById('image');
-    var img = document.getElementById('preview');
-    var empty = document.getElementById('previewEmpty');
-    var MAX_ORIGINAL = 25 * 1024 * 1024, MAX_SIDE = 1200;
+    var box = document.getElementById('newPreviews');
+    var MAX_ORIGINAL = 25 * 1024 * 1024, MAX_SIDE = 1200, MAX_FILES = 8;
+    var picked = [];
 
-    function show(fileOrBlob) {
-      img.src = URL.createObjectURL(fileOrBlob);
-      img.hidden = false;
-      empty.hidden = true;
-    }
     function shrink(file) {
       return new Promise(function (resolve) {
         var url = URL.createObjectURL(file), im = new Image();
@@ -479,24 +471,44 @@ const FORM_JS = String.raw`<script>
         im.src = url;
       });
     }
+
+    function sync() {
+      try {
+        var dt = new DataTransfer();
+        picked.forEach(function (p) { dt.items.add(p.file); });
+        input.files = dt.files;
+      } catch (e) {}
+      box.textContent = '';
+      picked.forEach(function (p, i) {
+        var wrap = document.createElement('div');
+        wrap.className = 'np';
+        var im = document.createElement('img');
+        im.src = p.url; im.alt = 'New picture ' + (i + 1);
+        var x = document.createElement('button');
+        x.type = 'button'; x.className = 'np-x'; x.textContent = '\u00d7';
+        x.setAttribute('aria-label', 'Remove this picture');
+        x.addEventListener('click', function () { picked.splice(i, 1); sync(); });
+        wrap.appendChild(im); wrap.appendChild(x); box.appendChild(wrap);
+      });
+    }
+
     input.addEventListener('change', function () {
-      var f = input.files[0];
-      if (!f) return;
-      if (f.size > MAX_ORIGINAL) {
-        alert('That picture is larger than 25 MB. Choose a smaller one.');
-        input.value = '';
-        return;
-      }
-      shrink(f).then(function (b) {
-        var usable = b && (b.type === 'image/webp' || b.size < f.size);
-        if (!usable) { show(f); return; }
-        try {
-          var ext = b.type === 'image/webp' ? 'webp' : (b.type === 'image/png' ? 'png' : 'jpg');
-          var dt = new DataTransfer();
-          dt.items.add(new File([b], 'photo.' + ext, { type: b.type }));
-          input.files = dt.files;
-          show(b);
-        } catch (e) { show(f); }
+      var files = Array.prototype.slice.call(input.files);
+      if (!files.length) return;
+      Promise.all(files.map(function (f) {
+        if (f.size > MAX_ORIGINAL) { alert(f.name + ' is larger than 25 MB and was skipped.'); return null; }
+        return shrink(f).then(function (b) {
+          var usable = b && (b.type === 'image/webp' || b.size < f.size);
+          var out = f;
+          if (usable) {
+            var ext = b.type === 'image/webp' ? 'webp' : (b.type === 'image/png' ? 'png' : 'jpg');
+            out = new File([b], 'photo.' + ext, { type: b.type });
+          }
+          return { file: out, url: URL.createObjectURL(out) };
+        });
+      })).then(function (res) {
+        res.forEach(function (r) { if (r && picked.length < MAX_FILES) picked.push(r); });
+        sync();
       });
     });
   })();
@@ -511,7 +523,7 @@ const SIZE_JS = String.raw`<script>
 </script>`;
 
 export function formPage(c, { form, product, categories }) {
-  const hasImg = product && product.image;
+  const existing = product ? imageKeys(product) : [];
   const body = h`<section class="page">
   <a class="back" href="${c.prefix}">Back to products</a>
   <h1 class="page-title">${product ? "Edit product" : "Add product"}</h1>
@@ -546,6 +558,11 @@ export function formPage(c, { form, product, categories }) {
           <button class="btn small ghost" type="button" data-sizes="">Clear sizes</button>
         </div>
 
+        <label>Colours (optional)
+          <input name="colours" value="${form.colours ? String(form.colours).split(",").join(", ") : ""}" placeholder="Black, White, Navy Blue" maxlength="200">
+          <span class="hint">Customers must pick one. Add a picture of each colour below.</span>
+        </label>
+
         <label>Description
           <textarea name="description" rows="6" placeholder="Sizes, colours, material, condition">${form.description}</textarea>
         </label>
@@ -557,13 +574,22 @@ export function formPage(c, { form, product, categories }) {
       </div>
 
       <div class="uploader">
-        <label for="image" class="up-label">Picture${product ? "" : " (required)"}</label>
-        <div class="preview-box">
-          <img id="preview" alt="Picture preview" ${hasImg ? h`src="${imgUrl(c, product.image)}"` : raw("hidden")}>
-          <span id="previewEmpty" ${hasImg ? raw("hidden") : ""}>Your picture shows here</span>
-        </div>
-        <input id="image" type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" ${product ? "" : raw("required")}>
-        <p class="hint">${product ? "Choose a file only to replace the current picture. " : ""}Portrait or square photos look best. It is shrunk automatically before upload.</p>
+        <p class="up-label">Pictures</p>
+        ${
+          existing.length
+            ? h`<div class="existing">${existing.map(
+                (k, i) => h`<div class="ex">
+          <img src="${imgUrl(c, k)}" alt="Picture ${i + 1}">
+          <label class="ex-cover"><input type="radio" name="cover" value="${k}" ${i === 0 ? raw("checked") : ""}> Cover</label>
+          <label class="ex-rm"><input type="checkbox" name="remove" value="${k}"> Remove</label>
+        </div>`
+              )}</div>`
+            : ""
+        }
+        <div class="new-previews" id="newPreviews"></div>
+        <label for="image" class="up-label">${product ? "Add more pictures" : "Add pictures (required)"}</label>
+        <input id="image" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple ${product ? "" : raw("required")}>
+        <p class="hint">Up to 8 pictures. The cover is shown first in the store. Add other colours and angles. Photos are shrunk automatically before upload.</p>
       </div>
     </div>
 
